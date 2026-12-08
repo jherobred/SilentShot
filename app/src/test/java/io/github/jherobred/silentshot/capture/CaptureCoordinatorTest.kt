@@ -48,7 +48,7 @@ class CaptureCoordinatorTest {
         val visibilityEvents = mutableListOf<Boolean>()
         val diagnostics = mutableListOf<Pair<Long, String?>>()
         var platformCaptureCount = 0
-        var pendingCallback: ((Result<Unit>) -> Unit)? = null
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
         var now = 1_000L
 
         val coordinator = CaptureCoordinator(
@@ -84,7 +84,7 @@ class CaptureCoordinatorTest {
         assertTrue(coordinator.visibilityState.isCapturing)
 
         now = 1_250L
-        pendingCallback!!.invoke(Result.success(Unit))
+        assertTrue(pendingCallback!!.invoke(Result.success(Unit)))
 
         assertFalse(coordinator.visibilityState.isCapturing)
         assertTrue(coordinator.visibilityState.shouldShowOverlay)
@@ -98,7 +98,7 @@ class CaptureCoordinatorTest {
         val scheduler = FakeCaptureScheduler()
         val visibilityEvents = mutableListOf<Boolean>()
         val diagnostics = mutableListOf<Pair<Long, String?>>()
-        var pendingCallback: ((Result<Unit>) -> Unit)? = null
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
         val now = 2_500L
 
         val coordinator = CaptureCoordinator(
@@ -112,7 +112,7 @@ class CaptureCoordinatorTest {
         assertTrue(coordinator.onTriggerPressed())
         scheduler.runNextSettle()
 
-        pendingCallback!!.invoke(Result.failure(IllegalStateException("Accessibility capture failed")))
+        assertTrue(pendingCallback!!.invoke(Result.failure(IllegalStateException("Accessibility capture failed"))))
 
         assertFalse(coordinator.visibilityState.isCapturing)
         assertTrue(coordinator.visibilityState.shouldShowOverlay)
@@ -127,7 +127,7 @@ class CaptureCoordinatorTest {
         val visibilityEvents = mutableListOf<Boolean>()
         val diagnostics = mutableListOf<Pair<Long, String?>>()
         var platformCaptureCount = 0
-        var pendingCallback: ((Result<Unit>) -> Unit)? = null
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
 
         val coordinator = CaptureCoordinator(
             scheduler = scheduler,
@@ -167,7 +167,7 @@ class CaptureCoordinatorTest {
         assertFalse(coordinator.onTriggerPressed())
         assertEquals(1, platformCaptureCount)
 
-        pendingCallback!!.invoke(Result.success(Unit))
+        assertTrue(pendingCallback!!.invoke(Result.success(Unit)))
         assertEquals(listOf(false, true, false, true, false, true), visibilityEvents)
         assertEquals(1, diagnostics.size)
         assertNull(diagnostics.single().second)
@@ -178,7 +178,7 @@ class CaptureCoordinatorTest {
         val scheduler = FakeCaptureScheduler()
         val visibilityEvents = mutableListOf<Boolean>()
         val diagnostics = mutableListOf<Pair<Long, String?>>()
-        var pendingCallback: ((Result<Unit>) -> Unit)? = null
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
 
         val coordinator = CaptureCoordinator(
             scheduler = scheduler,
@@ -195,7 +195,7 @@ class CaptureCoordinatorTest {
         coordinator.setKeyguardLocked(true)
         assertEquals(listOf(false), visibilityEvents)
 
-        pendingCallback!!.invoke(Result.success(Unit))
+        assertTrue(pendingCallback!!.invoke(Result.success(Unit)))
         assertFalse(coordinator.visibilityState.isCapturing)
         assertTrue(coordinator.visibilityState.isKeyguardLocked)
         assertFalse(coordinator.visibilityState.shouldShowOverlay)
@@ -212,7 +212,7 @@ class CaptureCoordinatorTest {
         val scheduler = FakeCaptureScheduler()
         val visibilityEvents = mutableListOf<Boolean>()
         val diagnostics = mutableListOf<Pair<Long, String?>>()
-        var pendingCallback: ((Result<Unit>) -> Unit)? = null
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
         var now = 4_000L
 
         val coordinator = CaptureCoordinator(
@@ -235,7 +235,7 @@ class CaptureCoordinatorTest {
         assertEquals(listOf(7_000L to "Screenshot timed out"), diagnostics)
 
         now = 8_000L
-        pendingCallback!!.invoke(Result.success(Unit))
+        assertFalse(pendingCallback!!.invoke(Result.success(Unit)))
         assertEquals(listOf(false, true), visibilityEvents)
         assertEquals(listOf(7_000L to "Screenshot timed out"), diagnostics)
     }
@@ -246,7 +246,7 @@ class CaptureCoordinatorTest {
         val visibilityEvents = mutableListOf<Boolean>()
         val diagnostics = mutableListOf<Pair<Long, String?>>()
         var platformCaptureCount = 0
-        var pendingCallback: ((Result<Unit>) -> Unit)? = null
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
 
         val coordinator = CaptureCoordinator(
             scheduler = scheduler,
@@ -285,8 +285,56 @@ class CaptureCoordinatorTest {
         assertTrue(scheduler.timeouts.last().cancelled)
         assertTrue(diagnostics.isEmpty())
 
-        pendingCallback!!.invoke(Result.failure(RuntimeException("late error")))
+        assertFalse(pendingCallback!!.invoke(Result.failure(RuntimeException("late error"))))
         assertEquals(listOf(false, true, false, true), visibilityEvents)
         assertTrue(diagnostics.isEmpty())
+    }
+
+    @Test
+    fun emitsExceptionSimpleClassNameWhenFailureMessageIsNull() {
+        val scheduler = FakeCaptureScheduler()
+        val diagnostics = mutableListOf<Pair<Long, String?>>()
+        var pendingCallback: ((Result<Unit>) -> Boolean)? = null
+
+        val coordinator = CaptureCoordinator(
+            scheduler = scheduler,
+            onVisibilityChanged = {},
+            requestPlatformCapture = { onResult -> pendingCallback = onResult },
+            onDiagnostic = { epochMillis, error -> diagnostics.add(epochMillis to error) },
+            clockMillis = { 9_000L }
+        )
+
+        assertTrue(coordinator.onTriggerPressed())
+        scheduler.runNextSettle()
+
+        assertTrue(pendingCallback!!.invoke(Result.failure(IllegalStateException())))
+        assertFalse(coordinator.visibilityState.isCapturing)
+        assertEquals(listOf(9_000L to "IllegalStateException"), diagnostics)
+    }
+
+    @Test
+    fun reentrantCancelInvokesTimeoutCancellationOnlyOnce() {
+        var cancelCalls = 0
+        lateinit var coordinator: CaptureCoordinator
+        val reentrantScheduler = object : CaptureScheduler {
+            override fun scheduleAfterSettle(action: () -> Unit) = Unit
+
+            override fun scheduleTimeout(delayMs: Long, action: () -> Unit): () -> Unit = {
+                cancelCalls++
+                coordinator.cancel()
+            }
+        }
+
+        coordinator = CaptureCoordinator(
+            scheduler = reentrantScheduler,
+            onVisibilityChanged = {},
+            requestPlatformCapture = {},
+            onDiagnostic = { _, _ -> }
+        )
+
+        assertTrue(coordinator.onTriggerPressed())
+        coordinator.cancel()
+        assertEquals(1, cancelCalls)
+        assertFalse(coordinator.visibilityState.isCapturing)
     }
 }

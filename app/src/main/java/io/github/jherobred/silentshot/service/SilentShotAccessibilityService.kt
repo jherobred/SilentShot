@@ -150,7 +150,7 @@ class SilentShotAccessibilityService : AccessibilityService() {
 
     private fun performDefaultDisplayCapture(
         saver: MediaStoreScreenshotSaver,
-        onResult: (Result<Unit>) -> Unit,
+        onResult: (Result<Unit>) -> Boolean,
     ) {
         try {
             takeScreenshot(
@@ -158,7 +158,11 @@ class SilentShotAccessibilityService : AccessibilityService() {
                 mainExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
-                        onResult(Result.success(Unit))
+                        val accepted = onResult(Result.success(Unit))
+                        if (!accepted) {
+                            result.hardwareBuffer.close()
+                            return
+                        }
                         val activeScope = serviceScope
                         if (activeScope == null || !activeScope.isActive) {
                             result.hardwareBuffer.close()

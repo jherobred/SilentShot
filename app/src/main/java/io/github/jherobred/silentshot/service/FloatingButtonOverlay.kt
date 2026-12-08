@@ -1,5 +1,6 @@
 package io.github.jherobred.silentshot.service
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.view.Gravity
@@ -27,7 +28,18 @@ class FloatingButtonOverlay(
     private val buttonSizePx: Int = dpToPx(BUTTON_SIZE_DP)
     private val edgeMarginPx: Int = dpToPx(EDGE_MARGIN_DP)
     private val touchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
+    private var anchorPosition: IntPoint = initialPosition ?: run {
+        val bounds = windowManager.currentWindowMetrics.bounds
+        OverlayPosition.defaultPosition(
+            viewportWidth = bounds.width(),
+            viewportHeight = bounds.height(),
+            buttonWidth = buttonSizePx,
+            buttonHeight = buttonSizePx,
+            edgeMarginPx = edgeMarginPx,
+        )
+    }
 
+    @SuppressLint("RtlHardcoded")
     private val params: WindowManager.LayoutParams = WindowManager.LayoutParams(
         buttonSizePx,
         buttonSizePx,
@@ -36,10 +48,18 @@ class FloatingButtonOverlay(
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT,
     ).apply {
-        gravity = Gravity.TOP or Gravity.START
+        gravity = Gravity.TOP or Gravity.LEFT
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        fitInsetsTypes = 0
         val bounds = windowManager.currentWindowMetrics.bounds
-        val start = computeInitialPosition(bounds.width(), bounds.height())
+        val start = OverlayPosition.clamp(
+            x = anchorPosition.x,
+            y = anchorPosition.y,
+            viewportWidth = bounds.width(),
+            viewportHeight = bounds.height(),
+            buttonWidth = buttonSizePx,
+            buttonHeight = buttonSizePx,
+        )
         x = start.x
         y = start.y
     }
@@ -94,8 +114,8 @@ class FloatingButtonOverlay(
     fun clampToCurrentViewport() {
         val bounds = windowManager.currentWindowMetrics.bounds
         val clamped = OverlayPosition.clamp(
-            x = params.x,
-            y = params.y,
+            x = anchorPosition.x,
+            y = anchorPosition.y,
             viewportWidth = bounds.width(),
             viewportHeight = bounds.height(),
             buttonWidth = buttonSizePx,
@@ -108,7 +128,6 @@ class FloatingButtonOverlay(
             if (isAttached && view != null) {
                 windowManager.updateViewLayout(view, params)
             }
-            onPositionCommitted(clamped)
         }
     }
 
@@ -161,7 +180,9 @@ class FloatingButtonOverlay(
                     MotionEvent.ACTION_UP -> {
                         if (isDragging) {
                             isDragging = false
-                            onPositionCommitted(IntPoint(params.x, params.y))
+                            val committed = IntPoint(params.x, params.y)
+                            anchorPosition = committed
+                            onPositionCommitted(committed)
                         } else {
                             view.performClick()
                         }
@@ -171,35 +192,15 @@ class FloatingButtonOverlay(
                     MotionEvent.ACTION_CANCEL -> {
                         if (isDragging) {
                             isDragging = false
-                            onPositionCommitted(IntPoint(params.x, params.y))
+                            val committed = IntPoint(params.x, params.y)
+                            anchorPosition = committed
+                            onPositionCommitted(committed)
                         }
                         return true
                     }
                 }
                 return false
             }
-        }
-    }
-
-    private fun computeInitialPosition(viewportWidth: Int, viewportHeight: Int): IntPoint {
-        val saved = initialPosition
-        return if (saved != null) {
-            OverlayPosition.clamp(
-                x = saved.x,
-                y = saved.y,
-                viewportWidth = viewportWidth,
-                viewportHeight = viewportHeight,
-                buttonWidth = buttonSizePx,
-                buttonHeight = buttonSizePx,
-            )
-        } else {
-            OverlayPosition.defaultPosition(
-                viewportWidth = viewportWidth,
-                viewportHeight = viewportHeight,
-                buttonWidth = buttonSizePx,
-                buttonHeight = buttonSizePx,
-                edgeMarginPx = edgeMarginPx,
-            )
         }
     }
 

@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
  * Encodes a captured [HardwareBuffer] to lossless PNG in MediaStore under DCIM/Screenshots.
  */
 class MediaStoreScreenshotSaver(
-    private val context: Context,
+    context: Context,
     private val filenameGenerator: ScreenshotFilenameGenerator = ScreenshotFilenameGenerator(),
 ) {
     private val appContext = context.applicationContext ?: context
@@ -70,7 +70,10 @@ class MediaStoreScreenshotSaver(
                     val publishValues = ContentValues().apply {
                         put(MediaStore.Images.Media.IS_PENDING, 0)
                     }
-                    resolver.update(uri, publishValues, null, null)
+                    val updatedRows = resolver.update(uri, publishValues, null, null)
+                    if (updatedRows <= 0) {
+                        throw IOException("Failed to publish screenshot in MediaStore")
+                    }
                     pendingUri = null
                     Result.success(uri)
                 } catch (ce: CancellationException) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +91,10 @@ class MainActivity : ComponentActivity() {
             val lifecycleOwner = LocalLifecycleOwner.current
             var isEnabledInSettings by remember {
                 mutableStateOf(isAccessibilityServiceEnabled(context))
+            }
+
+            LaunchedEffect(uiState.serviceConnected) {
+                isEnabledInSettings = isAccessibilityServiceEnabled(context)
             }
 
             DisposableEffect(lifecycleOwner, context) {
@@ -270,14 +277,14 @@ private fun SilentShotScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState()),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -293,7 +300,7 @@ private fun SilentShotScreen(
 
                 FloatingButtonCard(
                     enabled = uiState.floatingButtonEnabled,
-                    borderColor = extendedColors.cardBorder,
+                    extendedColors = extendedColors,
                     onToggle = onToggleFloatingButton,
                 )
 
@@ -430,18 +437,23 @@ private fun StatusCard(
 @Composable
 private fun FloatingButtonCard(
     enabled: Boolean,
-    borderColor: Color,
+    extendedColors: SilentShotExtendedColors,
     onToggle: (Boolean) -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, extendedColors.cardBorder),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .toggleable(
+                    value = enabled,
+                    role = Role.Switch,
+                    onValueChange = onToggle,
+                )
                 .padding(20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -465,13 +477,13 @@ private fun FloatingButtonCard(
 
             Switch(
                 checked = enabled,
-                onCheckedChange = onToggle,
+                onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = MaterialTheme.colorScheme.primary,
                     uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    uncheckedBorderColor = borderColor,
+                    uncheckedBorderColor = extendedColors.buttonBorder,
                 ),
             )
         }
@@ -617,7 +629,7 @@ private fun DiagnosticsFooter(
 ) {
     val formattedTime = remember(lastSavedEpochMs) {
         lastSavedEpochMs?.let { epochMs ->
-            DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(epochMs))
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(epochMs))
         }
     }
 
@@ -660,6 +672,15 @@ private fun DiagnosticsFooter(
 }
 
 private fun isAccessibilityServiceEnabled(context: Context): Boolean {
+    val accessibilityEnabled = Settings.Secure.getInt(
+        context.contentResolver,
+        Settings.Secure.ACCESSIBILITY_ENABLED,
+        0,
+    ) == 1
+    if (!accessibilityEnabled) {
+        return false
+    }
+
     val enabledServices = Settings.Secure.getString(
         context.contentResolver,
         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,

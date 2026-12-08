@@ -16,7 +16,7 @@ interface CaptureScheduler {
 class CaptureCoordinator(
     private val scheduler: CaptureScheduler,
     private val onVisibilityChanged: (Boolean) -> Unit,
-    private val requestPlatformCapture: (onResult: (Result<Unit>) -> Unit) -> Unit,
+    private val requestPlatformCapture: (onResult: (Result<Unit>) -> Boolean) -> Unit,
     private val onDiagnostic: (epochMillis: Long, errorMessage: String?) -> Unit,
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val timeoutMs: Long = 3_000L,
@@ -76,14 +76,20 @@ class CaptureCoordinator(
         }
     }
 
-    private fun handleCaptureResult(token: Long, result: Result<Unit>) {
+    private fun handleCaptureResult(token: Long, result: Result<Unit>): Boolean {
         if (token != activeCaptureToken || !visibilityState.isCapturing) {
-            return
+            return false
         }
         activeCaptureToken++
         clearActiveTimeout()
         updateState { it.copy(isCapturing = false) }
-        onDiagnostic(clockMillis(), result.exceptionOrNull()?.message)
+        val errorMessage = if (result.isFailure) {
+            result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "Screenshot failed"
+        } else {
+            null
+        }
+        onDiagnostic(clockMillis(), errorMessage)
+        return true
     }
 
     private fun handleTimeout(token: Long) {
@@ -97,8 +103,9 @@ class CaptureCoordinator(
     }
 
     private fun clearActiveTimeout() {
-        activeTimeoutCancel?.invoke()
+        val cancel = activeTimeoutCancel
         activeTimeoutCancel = null
+        cancel?.invoke()
     }
 
     private inline fun updateState(transform: (OverlayVisibilityState) -> OverlayVisibilityState) {
