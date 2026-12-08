@@ -1,0 +1,1 @@
+-keep class io.github.jherobred.silentshot.service.SilentShotAccessibilityService { *; }
