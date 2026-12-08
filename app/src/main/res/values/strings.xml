@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SilentShot</string>
+    <string name="accessibility_service_summary">Floating shutter button for silent screenshots</string>
+    <string name="accessibility_service_description">Displays a floating shutter button and saves screenshots silently to DCIM/Screenshots without inspecting screen content or accessing the network.</string>
+    <string name="shutter_button_content_description">Take silent screenshot</string>
 </resources>
