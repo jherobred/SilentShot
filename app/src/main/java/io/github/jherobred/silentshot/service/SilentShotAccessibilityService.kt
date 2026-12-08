@@ -81,7 +81,9 @@ class SilentShotAccessibilityService : AccessibilityService() {
                 performDefaultDisplayCapture(saver, onResult)
             },
             onDiagnostic = { epochMillis, errorMessage ->
-                AppStateStore.recordCaptureResult(appContext, epochMillis, errorMessage)
+                if (errorMessage != null) {
+                    AppStateStore.recordCaptureResult(appContext, epochMillis, errorMessage)
+                }
             },
         )
         coordinator = captureCoordinator
@@ -164,6 +166,13 @@ class SilentShotAccessibilityService : AccessibilityService() {
                         }
                         activeScope.launch {
                             val saveRes = saver.save(result.hardwareBuffer, result.colorSpace)
+                            saveRes.onSuccess {
+                                AppStateStore.recordCaptureResult(
+                                    applicationContext,
+                                    System.currentTimeMillis(),
+                                    null,
+                                )
+                            }
                             saveRes.onFailure { err ->
                                 AppStateStore.recordCaptureResult(
                                     applicationContext,
